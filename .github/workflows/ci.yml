@@ -216,7 +216,19 @@ jobs:
           echo "$GITLEAKS_SHA256  /tmp/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           # `gitleaks detect` was removed; 8.x exposes git / dir / stdin.
-          /tmp/gitleaks git --redact --no-banner .
+          # --all, as gitleaks does by default; --remerge-diff adds what a merge
+          # changed itself, which gitleaks otherwise never sees. When git writes
+          # an error or an unknown warning, gitleaks drops its findings and
+          # reports success: hence the ERR line, which tells even when the count
+          # looks right, and the count.
+          out="$(/tmp/gitleaks git --redact --no-banner --no-color --log-opts="--all --remerge-diff" . 2>&1)" \
+            || { echo "$out"; exit 1; }
+          echo "$out"
+          if grep -qE '(^| )ERR ' <<< "$out"; then
+            echo "::error::git or gitleaks reported an error, so the scan doesn't count."; exit 1
+          fi
+          grep -qE '(^|[^0-9])[1-9][0-9]* commits scanned' <<< "$out" \
+            || { echo "::error::gitleaks scanned no commit."; exit 1; }
 
   dryrun:
     # Rehearses the ENTIRE publish path against a mock GitHub. It replaces a
